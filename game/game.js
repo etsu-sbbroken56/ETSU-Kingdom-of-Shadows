@@ -12,6 +12,8 @@ function srand(){_seed|=0;_seed=_seed+0x6D2B79F5|0;let t=Math.imul(_seed^_seed>>
 const rand=(a,b)=>a+srand()*(b-a);
 const decorBatches=[]; // decorative InstancedMesh -> chunked for distance culling
 const decorChunks=[];  // {mesh,cx,cz,r} filled by chunkifyDecor()
+const gatherChunks=[]; // gatherable tree/rock/iron chunks, same culling
+let instBatch=true;    // initial population: needsUpdate once per batch/chunk, not per instance
 function registerDecor(m,noShadow){m.userData.noShadow=!!noShadow;decorBatches.push(m);return m;}
 const QS=new URLSearchParams(location.search);
 
@@ -343,13 +345,15 @@ function building(x,z,rot,w,d,h,wall,roofColor,kind,name){
   box(g,0.5,0.55,d+0.5,0x9a9186,-w/2,0.27,0);
   box(g,0.5,0.55,d+0.5,0x9a9186,w/2,0.27,0);
   const fSeg=(w-doorW)/2;
-  box(g,fSeg+0.5,0.55,0.5,0x9a9186,-(doorW/2+fSeg/2),0.27,d/2);
-  box(g,fSeg+0.5,0.55,0.5,0x9a9186,(doorW/2+fSeg/2),0.27,d/2);
+  // front strips terminate exactly at doorway edges (inner edge = doorW/2,
+  // no narrowing); extra 0.5 extends outward past the corner only
+  box(g,fSeg+0.5,0.55,0.5,0x9a9186,-(doorW/2+(fSeg+0.5)/2),0.27,d/2);
+  box(g,fSeg+0.5,0.55,0.5,0x9a9186,(doorW/2+(fSeg+0.5)/2),0.27,d/2);
   box(g,w+0.62,0.16,0.62,0x7d766c,0,0.58,-d/2);
   box(g,0.62,0.16,d+0.62,0x7d766c,-w/2,0.58,0);
   box(g,0.62,0.16,d+0.62,0x7d766c,w/2,0.58,0);
-  box(g,fSeg+0.62,0.16,0.62,0x7d766c,-(doorW/2+fSeg/2),0.58,d/2);
-  box(g,fSeg+0.62,0.16,0.62,0x7d766c,(doorW/2+fSeg/2),0.58,d/2);
+  box(g,fSeg+0.62,0.16,0.62,0x7d766c,-(doorW/2+(fSeg+0.62)/2),0.58,d/2);
+  box(g,fSeg+0.62,0.16,0.62,0x7d766c,(doorW/2+(fSeg+0.62)/2),0.58,d/2);
   [[-w/2,d/2],[w/2,d/2],[-w/2,-d/2],[w/2,-d/2]].forEach(p=>{
     for(let i=0;i<3;i++)box(g,0.44,0.34,0.44,0xa8a29a,p[0],0.85+i*(h-1.2)/2,p[1]);});
   box(g,w+0.55,0.22,0.3,roofColor,0,h+0.08,d/2+0.28);
@@ -506,7 +510,43 @@ let treeTrunk,treeLeaf1,treeLeaf2,rockInst,ironRock,ironCry;
 const _m4=new THREE.Matrix4(),_q=new THREE.Quaternion(),_e=new THREE.Euler(),_v=new THREE.Vector3(),_s=new THREE.Vector3();
 function setInst(inst,i,x,y,z,ry,s,sy){
   _e.set(0,ry||0,0);_q.setFromEuler(_e);_v.set(x,y,z);_s.set(s,sy||s,s);
-  _m4.compose(_v,_q,_s);inst.setMatrixAt(i,_m4);inst.instanceMatrix.needsUpdate=true;
+  _m4.compose(_v,_q,_s);
+  // After chunkifyGather(), original index i maps to a chunk mesh+index;
+  // harvesting/nodeVisual/respawn keep using the original node idx.
+  const map=inst.userData.chunkMap;
+  if(map){const t=map[i];t.mesh.setMatrixAt(t.idx,_m4);t.mesh.instanceMatrix.needsUpdate=true;}
+  else{inst.setMatrixAt(i,_m4);if(!instBatch)inst.instanceMatrix.needsUpdate=true;}
+}
+/* Split a gatherable InstancedMesh into 55m chunks for distance culling.
+   Preserves geometry/material/colours/shadows and original index mapping. */
+function chunkifyGather(inst){
+  const arr=inst.instanceMatrix.array,col=inst.instanceColor?inst.instanceColor.array:null;
+  const cells={};
+  for(let i=0;i<inst.count;i++){
+    const x=arr[i*16+12],z=arr[i*16+14];
+    const k=Math.floor(x/55)+','+Math.floor(z/55);
+    (cells[k]=cells[k]||[]).push(i);
+  }
+  const map=new Array(inst.count);
+  for(const k in cells){
+    const idx=cells[k];
+    const cm=new THREE.InstancedMesh(inst.geometry,inst.material,idx.length);
+    cm.castShadow=inst.castShadow;cm.receiveShadow=inst.receiveShadow;cm.frustumCulled=false;
+    let cx=0,cz=0;
+    idx.forEach((src,j)=>{
+      cm.instanceMatrix.array.set(arr.subarray(src*16,src*16+16),j*16);
+      if(col)cm.setColorAt(j,new THREE.Color(col[src*3],col[src*3+1],col[src*3+2]));
+      map[src]={mesh:cm,idx:j};
+      cx+=arr[src*16+12];cz+=arr[src*16+14];
+    });
+    cm.instanceMatrix.needsUpdate=true;
+    if(cm.instanceColor)cm.instanceColor.needsUpdate=true;
+    cx/=idx.length;cz/=idx.length;
+    let r=0;for(const src of idx)r=Math.max(r,Math.hypot(arr[src*16+12]-cx,arr[src*16+14]-cz));
+    world.add(cm);gatherChunks.push({mesh:cm,cx,cz,r:r+4});
+  }
+  inst.userData.chunkMap=map;
+  world.remove(inst);
 }
 (function nature(){
   const NT=110,NR=42,NI=26;
@@ -576,7 +616,7 @@ function setInst(inst,i,x,y,z,ry,s,sy){
   function put(m,i,x,y,z,ry,s,sy,sz){
     dummy.position.set(x,y,z);dummy.rotation.set(0,ry||0,0);
     dummy.scale.set(s,sy===undefined?s:sy,sz===undefined?s:sz);
-    dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);m.instanceMatrix.needsUpdate=true;
+    dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix); // needsUpdate once in chunkify
   }
   const C=h=>new THREE.Color(h);
 
@@ -602,7 +642,7 @@ function setInst(inst,i,x,y,z,ry,s,sy){
     dummy.rotation.set(-Math.PI/2,0,rand(0,6));
     dummy.position.set(x,0.015+i*0.00004,z);
     dummy.scale.set(rand(2.2,6.5),rand(1.6,4.6),1);dummy.updateMatrix();
-    patches.setMatrixAt(i,dummy.matrix);patches.instanceMatrix.needsUpdate=true;patches.setColorAt(i,pcols[i%5]);
+    patches.setMatrixAt(i,dummy.matrix);patches.setColorAt(i,pcols[i%5]);
   }
   if(patches.instanceColor)patches.instanceColor.needsUpdate=true;
 
@@ -676,7 +716,7 @@ function setInst(inst,i,x,y,z,ry,s,sy){
     const x=(pondSide?-45:64)+Math.sin(a)*r,z=(pondSide?-43:58)+Math.cos(a)*r;
     dummy.rotation.set(-Math.PI/2,0,rand(0,6));dummy.position.set(x,0.1,z);
     const sc=rand(0.7,1.6);dummy.scale.set(sc,sc,1);dummy.updateMatrix();
-    lily.setMatrixAt(i,dummy.matrix);lily.instanceMatrix.needsUpdate=true;
+    lily.setMatrixAt(i,dummy.matrix);
   }
   const lotus=inst(new THREE.SphereGeometry(0.2,7,6),M(0xff8ab0,{emissive:0x662244}),18,false);
   for(let i=0;i<18;i++){
@@ -786,6 +826,11 @@ function setInst(inst,i,x,y,z,ry,s,sy){
     }
     world.remove(m);
   }
+  /* Gatherable trees/rocks/iron: same chunk distance culling as decor.
+     Runs after canopy colours are set; index mapping keeps harvesting,
+     nodeVisual shake/grow and respawn working on original node idx. */
+  [treeTrunk,treeLeaf1,treeLeaf2,rockInst,ironRock,ironCry].forEach(chunkifyGather);
+  instBatch=false; // runtime instance updates flag needsUpdate immediately
 })();
 
 function nodeVisual(n,scaleMul){
@@ -1992,6 +2037,7 @@ function updateMixers(dt){
     for(const mesh of e.meshes)if(mesh.castShadow!==shadow)mesh.castShadow=shadow;
   }
   for(const c of decorChunks)c.mesh.visible=dist2d(G.px,G.pz,c.cx,c.cz)<112+c.r;
+  for(const c of gatherChunks)c.mesh.visible=dist2d(G.px,G.pz,c.cx,c.cz)<112+c.r;
   for(const n of npcs)if(n.model){
     const d=dist2d(G.px,G.pz,n.person.g.position.x,n.person.g.position.z);
     n.model.visible=d<75; // distance culling, label/mark stay
