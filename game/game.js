@@ -1208,7 +1208,7 @@ const G={
   hp:100,maxHp:100,xp:0,level:1,
   wood:0,stone:0,iron:0,kills:0,missionsDone:0,
   tool:'sword',up:{sword:1,axe:1,pick:1},
-  px:0,pz:44,ry:Math.PI,py:0,vy:0,grounded:true,blocking:false,jumpQueued:false,
+  px:0,pz:44,ry:Math.PI,py:0,vy:0,grounded:true,blocking:false,blockHeld:false,jumpQueued:false,jumpBufferT:0,
   camYaw:0,camPitch:0.42,camDist:11.5,
   atkT:0,atkCd:0,dashT:0,dashCd:0,hurtT:0,walkPhase:0,moving:false,stepT:0,
   mission:null, // {npcId,idx,killBase}
@@ -1480,11 +1480,16 @@ $('btnRestart').onclick=()=>{
 
 /* ---------- Actions ---------- */
 function queueJump(){
-  if(!G.playing||G.paused||G.dead||!G.grounded||G.blocking)return;
-  G.jumpQueued=true;
+  if(!G.playing||G.paused||G.dead||G.blocking)return;
+  /* 0.15s input buffer: press just before landing still jumps on touchdown */
+  if(G.grounded)G.jumpQueued=true;else G.jumpBufferT=0.15;
 }
 function setBlocking(on){
-  G.blocking=!!on&&G.playing&&!G.paused&&!G.dead&&G.grounded&&G.atkT<=0;
+  /* blockHeld = raw input (K/L hold, BLOCK button hold); G.blocking is the
+     effective state, re-evaluated every frame in updatePlayer so holding
+     block through an attack/airborne re-engages on its own. */
+  G.blockHeld=!!on;
+  G.blocking=G.blockHeld&&G.playing&&!G.paused&&!G.dead&&G.grounded&&G.atkT<=0;
 }
 function dash(){
   if(!G.playing||G.paused||G.dead||G.dashCd>0)return;
@@ -1588,7 +1593,7 @@ function hurtPlayer(dmg){
 }
 $('btnRespawn').onclick=()=>{
   G.dead=false;G.paused=false;G.hp=G.maxHp;
-  G.px=0;G.pz=-6;G.ry=0;G.camYaw=Math.PI;G.py=0;G.vy=0;G.grounded=true;G.blocking=false;G.jumpQueued=false;
+  G.px=0;G.pz=-6;G.ry=0;G.camYaw=Math.PI;G.py=0;G.vy=0;G.grounded=true;G.blocking=false;G.blockHeld=false;G.jumpQueued=false;G.jumpBufferT=0;
   playerPerson.g.rotation.x=0;playerPerson.g.position.set(G.px,0,G.pz);
   $('deadScreen').classList.add('hidden');
   toast('🏰 Etsu Town mein wapas aa gaye!',2400);refreshHUD();saveGame();
@@ -1626,11 +1631,14 @@ function updatePlayer(dt){
     G.stepT-=dt;
     if(G.stepT<=0){G.stepT=0.34;SFX.step();}
   }
-  if(G.jumpQueued&&G.grounded&&!G.blocking){G.vy=7.6;G.grounded=false;G.jumpT=0.78;}
+  G.jumpBufferT=Math.max(0,G.jumpBufferT-dt);
+  if(G.grounded&&G.jumpBufferT>0&&!G.blocking){G.jumpQueued=true;G.jumpBufferT=0;}
+  if(G.jumpQueued&&G.grounded&&!G.blocking){G.vy=7.6;G.grounded=false;G.jumpT=0.8;}
   G.jumpQueued=false;
   if(!G.grounded){G.py+=G.vy*dt;G.vy-=19*dt;G.jumpT=Math.max(0,(G.jumpT||0)-dt);
     if(G.py<=0){G.py=0;G.vy=0;G.grounded=true;G.jumpT=0;burst(G.px,0.15,G.pz,0xd8c9a8,7,1,0.8);}}
-  if(G.blocking&&(!G.grounded||G.atkT>0))G.blocking=false;
+  /* effective block state from held input every frame (hold/release) */
+  G.blocking=G.blockHeld&&G.playing&&!G.paused&&!G.dead&&G.grounded&&G.atkT<=0;
   G.atkCd=Math.max(0,G.atkCd-dt);G.dashCd=Math.max(0,G.dashCd-dt);
   G.dashT=Math.max(0,G.dashT-dt);G.hurtT=Math.max(0,G.hurtT-dt);
   const p=playerPerson;
@@ -2051,9 +2059,9 @@ npcs.forEach(n=>{
    clips idle/walk/run/sprint/jump/sword/block/hit/death/dodge).
    Movement/camera/collision/combat unchanged; procedural person hidden on load,
    stays as fallback if GLB fails. Model faces +Z like procedural person. */
-const PAL={loaded:false,mixer:null,actions:{},cur:null,atkAnimT:0,hitAnimT:0,prevAtk:0,prevHurt:0,prevGrounded:true,model:null};
-function palPlay(name,once,speed){
-  const a=PAL.actions[name];if(!a||PAL.cur===name&&!once)return;
+const PAL={loaded:false,mixer:null,actions:{},cur:null,atkAnimT:0,hitAnimT:0,prevAtk:0,prevHurt:0,prevGrounded:true,model:null,airT:0};
+function palPlay(name,once,speed,force){
+  const a=PAL.actions[name];if(!a||PAL.cur===name&&!force)return;
   a.reset();a.enabled=true;
   a.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,once?1:Infinity);
   a.clampWhenFinished=!!once;a.timeScale=speed||1;
@@ -2061,6 +2069,24 @@ function palPlay(name,once,speed){
   a.fadeIn(0.12);a.play();
   if(prev&&prev!==a)prev.fadeOut(0.12);
   PAL.cur=name;
+}
+/* Jump clip synced to physics: airborne time = 2*7.6/19 = 0.8s. Each frame
+   timeScale is set so the clip ends exactly at touchdown (remaining air
+   time solved from py/vy), so no idle/frozen pose before landing and no
+   early cut. After a hit/sword interrupt mid-air, resumeJump() re-enters
+   the clip at the current airborne phase instead of restarting it. */
+const PAL_AIR_TOTAL=0.8;
+function palJumpSync(){
+  const a=PAL.actions.jump;if(!a)return;
+  const dur=a.getClip().duration;
+  const remain=Math.max(0.03,(G.vy+Math.sqrt(G.vy*G.vy+38*Math.max(0,G.py)))/19);
+  a.timeScale=clamp((dur-a.time)/remain,0.4,6);
+}
+function palResumeJump(){
+  const a=PAL.actions.jump;if(!a)return;
+  palPlay('jump',true,2.45,true);
+  a.time=clamp(PAL.airT/PAL_AIR_TOTAL,0,0.95)*a.getClip().duration;
+  palJumpSync();
 }
 loadGLB('models/paladin.glb',gltf=>{
   const model=prepModel(gltf.scene);model.scale.setScalar(1.5); // posed height 1.73m*1.5=2.6; fitModel Box3 wrong here (armature scale 0.01, bones in cm)
@@ -2096,20 +2122,32 @@ function updatePaladin(dt){
     if(PAL.cur!=='death')palPlay('death',true,1);
     PAL.mixer.update(dt||0.033);return;}
   if(PAL.cur==='death')palPlay('idle');
+  /* airborne clock for jump phase/resume; reset on ground */
+  if(G.grounded)PAL.airT=0;else PAL.airT+=dt;
   /* Priority: death > sword > hit (not while blocking) > jump > block > locomotion.
-     Jump clip 1.933s played at 2.45x ~= 0.79s airborne time (vy 7.6, g 19). */
-  if(G.atkT>0&&PAL.prevAtk<=0){PAL.atkAnimT=0.55;palPlay('sword',true,2.4);}
-  else if(G.hurtT>0&&PAL.prevHurt<=0&&PAL.atkAnimT<=0&&!G.blocking){PAL.hitAnimT=0.55;palPlay('hit',true,1.6);}
-  else if(PAL.prevGrounded&&!G.grounded&&PAL.atkAnimT<=0&&PAL.hitAnimT<=0)palPlay('jump',true,2.45);
+     Hit/sword may interrupt jump mid-air; when they end still airborne the
+     jump clip resumes at the current phase (never frozen, never idle). */
+  if(G.atkT>0&&PAL.prevAtk<=0){PAL.atkAnimT=0.55;palPlay('sword',true,2.4,true);}
+  else if(G.hurtT>0&&PAL.prevHurt<=0&&PAL.atkAnimT<=0&&!G.blocking){PAL.hitAnimT=0.55;palPlay('hit',true,1.6,true);}
+  else if(PAL.prevGrounded&&!G.grounded&&PAL.atkAnimT<=0&&PAL.hitAnimT<=0)palPlay('jump',true,2.45,true);
   PAL.prevAtk=G.atkT;PAL.prevHurt=G.hurtT;PAL.prevGrounded=G.grounded;
   PAL.atkAnimT=Math.max(0,PAL.atkAnimT-dt);PAL.hitAnimT=Math.max(0,PAL.hitAnimT-dt);
-  if(PAL.atkAnimT<=0&&PAL.hitAnimT<=0&&G.grounded&&G.blocking)palPlay('block',false,1);
-  else if(PAL.atkAnimT<=0&&PAL.hitAnimT<=0&&G.grounded){
-    const mag=Math.hypot(joyVec.x,joyVec.y);
-    if(G.dashT>0)palPlay('sprint',false,1.25);
-    else if(G.moving&&mag>0.12&&mag<0.55)palPlay('walk',false,1.15);
-    else if(G.moving)palPlay('run',false,1.1);
-    else palPlay('idle',false,1);
+  if(PAL.atkAnimT<=0&&PAL.hitAnimT<=0){
+    if(!G.grounded){
+      /* airborne: jump only until physics landing; resume after interrupt */
+      if(PAL.cur!=='jump')palResumeJump();else palJumpSync();
+    }else if(G.blocking){
+      /* block: play once and hold the guard pose while held (clamp);
+         release falls through to locomotion next frame */
+      palPlay('block',true,1.6);
+    }else{
+      const keyMove=keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD||keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight;
+      const mag=keyMove?1:Math.hypot(joyVec.x,joyVec.y);
+      if(G.dashT>0)palPlay('sprint',false,1.25);
+      else if(G.moving&&mag>0.12&&mag<0.55)palPlay('walk',false,1.15);
+      else if(G.moving)palPlay('run',false,1.1);
+      else palPlay('idle',false,1);
+    }
   }
   PAL.mixer.update(dt);
 }
