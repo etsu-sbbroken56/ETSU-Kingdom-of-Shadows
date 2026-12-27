@@ -2059,7 +2059,7 @@ npcs.forEach(n=>{
    clips idle/walk/run/sprint/jump/sword/block/hit/death/dodge).
    Movement/camera/collision/combat unchanged; procedural person hidden on load,
    stays as fallback if GLB fails. Model faces +Z like procedural person. */
-const PAL={loaded:false,mixer:null,actions:{},cur:null,atkAnimT:0,hitAnimT:0,prevAtk:0,prevHurt:0,prevGrounded:true,model:null,airT:0};
+const PAL={loaded:false,mixer:null,actions:{},cur:null,atkAnimT:0,hitAnimT:0,prevAtk:0,prevHurt:0,prevGrounded:true,model:null,airT:0,pendingHit:false,pendingHitAir:false,pendingHitT:0};
 function palPlay(name,once,speed,force){
   const a=PAL.actions[name];if(!a||PAL.cur===name&&!force)return;
   a.reset();a.enabled=true;
@@ -2116,22 +2116,40 @@ loadGLB('models/paladin.glb',gltf=>{
     if(V2.shield){V2.shield.scale.multiplyScalar(66);V2.shield.position.set(0,-38,-4);
       V2.shield.rotation.set(0,Math.PI,0);lHand.add(V2.shield);}}
 });
+function palStartHit(){PAL.pendingHit=false;PAL.pendingHitAir=false;PAL.pendingHitT=0;
+  PAL.hitAnimT=0.55;palPlay('hit',true,1.6,true);}
 function updatePaladin(dt){
   if(!PAL.loaded)return;
   if(G.dead){playerPerson.g.rotation.x=0;playerPerson.g.position.y=0;
+    /* death wins: no pending/stale hit, sword or hit timer survives it */
+    PAL.pendingHit=false;PAL.pendingHitAir=false;PAL.pendingHitT=0;
+    PAL.atkAnimT=0;PAL.hitAnimT=0;PAL.prevAtk=G.atkT;PAL.prevHurt=G.hurtT;PAL.prevGrounded=G.grounded;
     if(PAL.cur!=='death')palPlay('death',true,1);
     PAL.mixer.update(dt||0.033);return;}
   if(PAL.cur==='death')palPlay('idle');
   /* airborne clock for jump phase/resume; reset on ground */
   if(G.grounded)PAL.airT=0;else PAL.airT+=dt;
+  /* a hit queued mid-air goes stale on landing: never play it on the ground */
+  if(!PAL.prevGrounded&&G.grounded&&PAL.pendingHit&&PAL.pendingHitAir){
+    PAL.pendingHit=false;PAL.pendingHitAir=false;PAL.pendingHitT=0;}
   /* Priority: death > sword > hit (not while blocking) > jump > block > locomotion.
      Hit/sword may interrupt jump mid-air; when they end still airborne the
-     jump clip resumes at the current phase (never frozen, never idle). */
-  if(G.atkT>0&&PAL.prevAtk<=0){PAL.atkAnimT=0.55;palPlay('sword',true,2.4,true);}
-  else if(G.hurtT>0&&PAL.prevHurt<=0&&PAL.atkAnimT<=0&&!G.blocking){PAL.hitAnimT=0.55;palPlay('hit',true,1.6,true);}
+     jump clip resumes at the current phase (never frozen, never idle).
+     A hit landing during sword is queued (pendingHit) and plays as soon as
+     the sword finishes, unless it went stale (landing/death/block/expiry). */
+  if(G.atkT>0&&PAL.prevAtk<=0){PAL.atkAnimT=0.55;PAL.hitAnimT=0;palPlay('sword',true,2.4,true);}
+  if(G.hurtT>0&&PAL.prevHurt<=0&&!G.blocking){
+    if(PAL.atkAnimT>0){PAL.pendingHit=true;PAL.pendingHitAir=!G.grounded;PAL.pendingHitT=0.9;}
+    else palStartHit();
+  }
   else if(PAL.prevGrounded&&!G.grounded&&PAL.atkAnimT<=0&&PAL.hitAnimT<=0)palPlay('jump',true,2.45,true);
   PAL.prevAtk=G.atkT;PAL.prevHurt=G.hurtT;PAL.prevGrounded=G.grounded;
   PAL.atkAnimT=Math.max(0,PAL.atkAnimT-dt);PAL.hitAnimT=Math.max(0,PAL.hitAnimT-dt);
+  if(PAL.pendingHit){
+    PAL.pendingHitT-=dt;
+    if(PAL.pendingHitT<=0||G.blocking){PAL.pendingHit=false;PAL.pendingHitAir=false;PAL.pendingHitT=0;}
+    else if(PAL.atkAnimT<=0&&PAL.hitAnimT<=0)palStartHit();
+  }
   if(PAL.atkAnimT<=0&&PAL.hitAnimT<=0){
     if(!G.grounded){
       /* airborne: jump only until physics landing; resume after interrupt */
