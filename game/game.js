@@ -1614,7 +1614,7 @@ function updatePlayer(dt){
   G.atkCd=Math.max(0,G.atkCd-dt);G.dashCd=Math.max(0,G.dashCd-dt);
   G.dashT=Math.max(0,G.dashT-dt);G.hurtT=Math.max(0,G.hurtT-dt);
   const p=playerPerson;
-  p.g.position.set(G.px,G.moving?Math.abs(Math.sin(G.walkPhase))*0.09:Math.sin(G.time*2.2)*0.03,G.pz);
+  p.g.position.set(G.px,(window.__paladin&&window.__paladin.loaded)?0:(G.moving?Math.abs(Math.sin(G.walkPhase))*0.09:Math.sin(G.time*2.2)*0.03),G.pz);
   p.g.rotation.y=G.ry;
   const swing=G.moving?Math.sin(G.walkPhase)*0.75:0;
   p.legL.rotation.x=swing;p.legR.rotation.x=-swing;
@@ -1857,7 +1857,7 @@ function loop(now){
     updateParticles(dt);updateAmbience(dt);
     saveT+=dt;
     if(saveT>6&&G.playing){saveT=0;saveGame();}
-  }
+  }else if(G.dead&&window.__v2)updateMixers(0); // death clip while paused
   updateCamera(Math.max(dt,0.016));
   renderer.render(scene,camera);
 }
@@ -1963,7 +1963,9 @@ monsters.forEach(m=>{
 /* Shield on player left arm + real sword/bow/tools in hand (procedural fallback stays) */
 loadGLB('models/shield.glb',gltf=>{
   const sh=fitModel(prepModel(gltf.scene),1.15);sh.position.set(-0.15,-0.55,0.28);sh.rotation.set(0.2,0.35,0);
-  playerPerson.armL.add(sh);V2.loaded.shield=true;V2.shield=sh;});
+  if(window.__palShieldBone){sh.scale.multiplyScalar(66);sh.position.set(0,0,0);window.__palShieldBone.add(sh);}
+  else playerPerson.armL.add(sh);
+  V2.loaded.shield=true;V2.shield=sh;});
 [['sword','sword.glb',1.5],['axe','axe.glb',1.25],['pick','pickaxe.glb',1.25]].forEach(([k,f,h])=>{
   loadGLB('models/'+f,gltf=>{const m=fitModel(prepModel(gltf.scene),h);m.rotation.x=Math.PI;
     toolMeshes[k].children.forEach(c=>c.visible=false);toolMeshes[k].add(m);V2.loaded[k]=true;});});
@@ -2025,9 +2027,64 @@ npcs.forEach(n=>{
       arm.add(tool);n.toolModel=tool;});
   });
 });
+/* PHASE2: Mixamo Paladin player (FBX->GLB Blender, 14,660 tris, 1024 textures,
+   clips idle/walk/run/sprint/jump/sword/block/hit/death/dodge).
+   Movement/camera/collision/combat unchanged; procedural person hidden on load,
+   stays as fallback if GLB fails. Model faces +Z like procedural person. */
+const PAL={loaded:false,mixer:null,actions:{},cur:null,atkAnimT:0,hitAnimT:0,prevAtk:0,prevHurt:0,model:null};
+function palPlay(name,once,speed){
+  const a=PAL.actions[name];if(!a||PAL.cur===name&&!once)return;
+  a.reset();a.enabled=true;
+  a.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,once?1:Infinity);
+  a.clampWhenFinished=!!once;a.timeScale=speed||1;
+  const prev=PAL.cur?PAL.actions[PAL.cur]:null;
+  a.fadeIn(0.12);a.play();
+  if(prev&&prev!==a)prev.fadeOut(0.12);
+  PAL.cur=name;
+}
+loadGLB('models/paladin.glb',gltf=>{
+  const model=prepModel(gltf.scene);model.scale.setScalar(1.5); // posed height 1.73m*1.5=2.6; fitModel Box3 wrong here (armature scale 0.01, bones in cm)
+  playerPerson.g.children.slice().forEach(c=>{c.visible=false;});
+  playerPerson.g.add(model);PAL.model=model;PAL.loaded=true;V2.loaded.paladin=true;
+  PAL.mixer=new THREE.AnimationMixer(model);
+  gltf.animations.forEach(c=>{PAL.actions[c.name]=PAL.mixer.clipAction(c);});
+  V2.paladinClips=gltf.animations.map(c=>c.name);
+  palPlay('idle');
+  /* tools + shield onto hand bones (bone world scale ~0.015, so x66) */
+  let rHand=null,lHand=null;
+  model.traverse(o=>{
+    if(o.name.endsWith('RightHand'))rHand=o;
+    if(o.name.endsWith('LeftHand'))lHand=o;});
+  if(rHand)Object.values(toolMeshes).forEach(m=>{
+    m.scale.setScalar(66);m.position.set(0,0,0);m.rotation.set(Math.PI/2,0,0);rHand.add(m);});
+  if(lHand){window.__palShieldBone=lHand;
+    if(V2.shield){V2.shield.scale.multiplyScalar(66);V2.shield.position.set(0,0,0);lHand.add(V2.shield);}}
+});
+function updatePaladin(dt){
+  if(!PAL.loaded)return;
+  if(G.dead){playerPerson.g.rotation.x=0;playerPerson.g.position.y=0;
+    if(PAL.cur!=='death')palPlay('death',true,1);
+    PAL.mixer.update(dt||0.033);return;}
+  if(PAL.cur==='death')palPlay('idle');
+  if(G.atkT>0&&PAL.prevAtk<=0){PAL.atkAnimT=0.55;palPlay('sword',true,2.4);}
+  else if(G.hurtT>0&&PAL.prevHurt<=0&&PAL.atkAnimT<=0){PAL.hitAnimT=0.55;palPlay('hit',true,1.6);}
+  PAL.prevAtk=G.atkT;PAL.prevHurt=G.hurtT;
+  PAL.atkAnimT=Math.max(0,PAL.atkAnimT-dt);PAL.hitAnimT=Math.max(0,PAL.hitAnimT-dt);
+  if(PAL.atkAnimT<=0&&PAL.hitAnimT<=0){
+    const mag=Math.hypot(joyVec.x,joyVec.y);
+    if(G.dashT>0)palPlay('sprint',false,1.25);
+    else if(G.moving&&mag>0.12&&mag<0.55)palPlay('walk',false,1.15);
+    else if(G.moving)palPlay('run',false,1.1);
+    else palPlay('idle',false,1);
+  }
+  PAL.mixer.update(dt);
+}
+window.__paladin=PAL;
+
 /* P3: mixer update nearby only + shadow/distance culling */
 const _wp=new THREE.Vector3();
 function updateMixers(dt){
+  updatePaladin(dt);
   for(const e of V2.mixers){
     e.root.getWorldPosition(_wp);
     const d=dist2d(G.px,G.pz,_wp.x,_wp.z);
