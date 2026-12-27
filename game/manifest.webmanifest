@@ -1,0 +1,12 @@
+{
+  "name": "ETSU: Kingdom of Shadows",
+  "short_name": "ETSU Town",
+  "description": "Fantasy survival adventure",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#87ceeb",
+  "theme_color": "#263b2b",
+  "icons": [{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]
+}

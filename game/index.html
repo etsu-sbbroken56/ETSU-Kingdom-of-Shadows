@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Etsu Town — Survival Adventure</title>
+<title>ETSU: Kingdom of Shadows — Survival Adventure</title>
+<meta name="theme-color" content="#263b2b">
+<meta name="description" content="ETSU Town — fantasy survival adventure">
+<link rel="manifest" href="manifest.webmanifest">
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{width:100%;height:100%;overflow:hidden;background:#87ceeb;font-family:'Segoe UI',system-ui,Roboto,Arial,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -158,5 +161,6 @@
 <script src="GLTFLoader.js"></script>
 <script src="SkeletonUtils.js"></script>
 <script src="game.js"></script>
+<script>if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});</script>
 </body>
 </html>
