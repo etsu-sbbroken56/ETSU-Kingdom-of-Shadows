@@ -3,10 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>ETSU: Kingdom of Shadows — Survival Adventure</title>
-<meta name="theme-color" content="#263b2b">
-<meta name="description" content="ETSU Town — fantasy survival adventure">
-<link rel="manifest" href="manifest.webmanifest">
+<title>Etsu Town — Survival Adventure</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{width:100%;height:100%;overflow:hidden;background:#87ceeb;font-family:'Segoe UI',system-ui,Roboto,Arial,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -38,7 +35,11 @@
   #btnDash .ico{font-size:24px}
   #btnUse{right:36px;bottom:calc(136px + env(safe-area-inset-bottom));width:70px;height:70px;background:radial-gradient(circle at 35% 30%,#9be15d,#3f9e2c);font-size:12px}
   #btnUse .ico{font-size:26px}
-  #tools{position:absolute;right:14px;bottom:calc(222px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;pointer-events:auto;z-index:6}
+  #btnJump{right:128px;bottom:calc(100px + env(safe-area-inset-bottom));width:64px;height:64px;background:radial-gradient(circle at 35% 30%,#c9a7ff,#6a3fd9);font-size:11px}
+  #btnJump .ico{font-size:24px}
+  #btnBlock{right:36px;bottom:calc(216px + env(safe-area-inset-bottom));width:64px;height:64px;background:radial-gradient(circle at 35% 30%,#ffd76a,#b07a1e);font-size:11px}
+  #btnBlock .ico{font-size:24px}
+  #tools{position:absolute;right:14px;bottom:calc(292px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;pointer-events:auto;z-index:6}
   .toolbtn{width:54px;height:54px;border-radius:14px;background:rgba(20,16,10,.55);border:2.5px solid rgba(255,255,255,.6);font-size:26px;display:flex;align-items:center;justify-content:center;position:relative}
   .toolbtn.sel{border-color:#ffd76a;background:rgba(120,80,20,.8);box-shadow:0 0 12px #ffd76a}
   .toolbtn .tl{position:absolute;bottom:-2px;right:2px;font-size:10px;color:#ffd76a;font-weight:900;text-shadow:0 1px 2px #000}
@@ -97,6 +98,8 @@
   </div>
   <div class="tbtn" id="btnUse"><span class="ico">💬</span>BAAT</div>
   <div class="tbtn" id="btnDash"><span class="ico">💨</span>DASH</div>
+  <div class="tbtn" id="btnBlock"><span class="ico">🛡️</span>BLOCK</div>
+  <div class="tbtn" id="btnJump"><span class="ico">⬆️</span>JUMP</div>
   <div class="tbtn" id="btnAtk"><span class="ico">⚔️</span>MAARO</div>
 </div>
 
@@ -109,7 +112,7 @@
     <div class="howto">
       🕹️ <b>Chalna:</b> left wala joystick / WASD &nbsp;•&nbsp; 📷 <b>Camera:</b> screen drag karo<br>
       ⚔️ <b>MAARO</b> button: sword se maro, kulhaari se ped kaato, pickaxe se patthar/iron todo<br>
-      💨 <b>DASH:</b> tez bhaago &nbsp;•&nbsp; 💬 <b>BAAT:</b> logon se mission lo<br>
+      💨 <b>DASH:</b> tez bhaago &nbsp;•&nbsp; ⬆️ <b>JUMP</b> (K) &nbsp;•&nbsp; 🛡️ <b>BLOCK</b> dabaye rakho (L) — damage kam hoga<br>💬 <b>BAAT:</b> logon se mission lo<br>
       ⭐ Mission aur monster se <b>XP</b> milega — 🔨 se tools <b>upgrade</b> karo!<br>
       🏠 Har ghar ke <b>andar</b> ja sakte ho. Bed par so kar health full karo.
     </div>
@@ -161,6 +164,5 @@
 <script src="GLTFLoader.js"></script>
 <script src="SkeletonUtils.js"></script>
 <script src="game.js"></script>
-<script>if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});</script>
 </body>
 </html>

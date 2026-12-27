@@ -1208,7 +1208,7 @@ const G={
   hp:100,maxHp:100,xp:0,level:1,
   wood:0,stone:0,iron:0,kills:0,missionsDone:0,
   tool:'sword',up:{sword:1,axe:1,pick:1},
-  px:0,pz:44,ry:Math.PI,vy:0,
+  px:0,pz:44,ry:Math.PI,py:0,vy:0,grounded:true,blocking:false,jumpQueued:false,
   camYaw:0,camPitch:0.42,camDist:11.5,
   atkT:0,atkCd:0,dashT:0,dashCd:0,hurtT:0,walkPhase:0,moving:false,stepT:0,
   mission:null, // {npcId,idx,killBase}
@@ -1395,6 +1395,8 @@ addEventListener('keydown',e=>{
   if(e.code==='Digit3')setTool('pick');
   if(e.code==='Space'||e.code==='KeyJ'){e.preventDefault();attack();}
   if(e.code==='ShiftLeft'||e.code==='ShiftRight')dash();
+  if(e.code==='KeyK'&&!e.repeat)queueJump();
+  if(e.code==='KeyL'||e.code==='KeyB')setBlocking(true);
   if(e.code==='KeyE')interact();
   if(e.code==='KeyU')openUpgrade();
   if(e.code==='Escape'){
@@ -1403,7 +1405,7 @@ addEventListener('keydown',e=>{
     else togglePause();
   }
 });
-addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='KeyL'||e.code==='KeyB')setBlocking(false);});
 function setTool(t){
   G.tool=t;
   Object.entries(toolMeshes).forEach(([k,m])=>m.visible=k===t);
@@ -1449,6 +1451,11 @@ function bindBtn(id,fn){
 bindBtn('btnAtk',()=>attack());
 bindBtn('btnDash',()=>dash());
 bindBtn('btnUse',()=>interact());
+bindBtn('btnJump',()=>queueJump());
+(()=>{const el=$('btnBlock');const on=e=>{e.preventDefault();setBlocking(true);};
+ const off=e=>{e.preventDefault();setBlocking(false);};
+ el.addEventListener('pointerdown',on);el.addEventListener('pointerup',off);
+ el.addEventListener('pointercancel',off);el.addEventListener('pointerleave',off);})();
 $('btnSound').onclick=()=>{
   muted=!muted;$('btnSound').textContent=muted?'🔇':'🔊';
   if(waterGain&&muted)waterGain.gain.value=0;
@@ -1472,6 +1479,13 @@ $('btnRestart').onclick=()=>{
 };
 
 /* ---------- Actions ---------- */
+function queueJump(){
+  if(!G.playing||G.paused||G.dead||!G.grounded||G.blocking)return;
+  G.jumpQueued=true;
+}
+function setBlocking(on){
+  G.blocking=!!on&&G.playing&&!G.paused&&!G.dead&&G.grounded&&G.atkT<=0;
+}
 function dash(){
   if(!G.playing||G.paused||G.dead||G.dashCd>0)return;
   G.dashT=0.32;G.dashCd=1.1;SFX.dash();
@@ -1482,7 +1496,7 @@ function facingDot(tx,tz){
   return (Math.sin(G.ry)*dx+Math.cos(G.ry)*dz)/d;
 }
 function attack(){
-  if(!G.playing||G.paused||G.dead||G.atkCd>0)return;
+  if(!G.playing||G.paused||G.dead||G.atkCd>0||G.blocking)return;
   G.atkCd=0.42;G.atkT=0.34;SFX.swing();
   const reach=3.0;
   // monsters first with sword (any tool can hit, sword best)
@@ -1560,6 +1574,7 @@ function interact(){
 }
 function hurtPlayer(dmg){
   if(G.dead||G.dashT>0)return;
+  if(G.blocking){dmg*=0.25;SFX.clang(0.7);burst(G.px,1.4,G.pz,0xffd76a,8,1.4,2);}
   G.hp-=dmg;G.hurtT=0.4;SFX.hurt();
   $('vignette').style.opacity=0.9;
   setTimeout(()=>$('vignette').style.opacity=0,260);
@@ -1573,7 +1588,7 @@ function hurtPlayer(dmg){
 }
 $('btnRespawn').onclick=()=>{
   G.dead=false;G.paused=false;G.hp=G.maxHp;
-  G.px=0;G.pz=-6;G.ry=0;G.camYaw=Math.PI;
+  G.px=0;G.pz=-6;G.ry=0;G.camYaw=Math.PI;G.py=0;G.vy=0;G.grounded=true;G.blocking=false;G.jumpQueued=false;
   playerPerson.g.rotation.x=0;playerPerson.g.position.set(G.px,0,G.pz);
   $('deadScreen').classList.add('hidden');
   toast('🏰 Etsu Town mein wapas aa gaye!',2400);refreshHUD();saveGame();
@@ -1602,7 +1617,7 @@ function updatePlayer(dt){
     while(diff>Math.PI)diff-=Math.PI*2;
     while(diff<-Math.PI)diff+=Math.PI*2;
     G.ry+=diff*Math.min(1,dt*14);
-    let speed=7.2*(G.dashT>0?2.15:1);
+    let speed=7.2*(G.dashT>0?2.15:1)*(G.blocking?0.35:1);
     if(nearRiver(G.px,G.pz,2.6)&&dist2d(G.px,G.pz,1,26.5)>4)speed*=0.55; // wading
     const pos={x:G.px+mx*speed*dt,z:G.pz+mz*speed*dt};
     resolveCollisions(pos,0.48);
@@ -1611,10 +1626,15 @@ function updatePlayer(dt){
     G.stepT-=dt;
     if(G.stepT<=0){G.stepT=0.34;SFX.step();}
   }
+  if(G.jumpQueued&&G.grounded&&!G.blocking){G.vy=7.6;G.grounded=false;G.jumpT=0.78;}
+  G.jumpQueued=false;
+  if(!G.grounded){G.py+=G.vy*dt;G.vy-=19*dt;G.jumpT=Math.max(0,(G.jumpT||0)-dt);
+    if(G.py<=0){G.py=0;G.vy=0;G.grounded=true;G.jumpT=0;burst(G.px,0.15,G.pz,0xd8c9a8,7,1,0.8);}}
+  if(G.blocking&&(!G.grounded||G.atkT>0))G.blocking=false;
   G.atkCd=Math.max(0,G.atkCd-dt);G.dashCd=Math.max(0,G.dashCd-dt);
   G.dashT=Math.max(0,G.dashT-dt);G.hurtT=Math.max(0,G.hurtT-dt);
   const p=playerPerson;
-  p.g.position.set(G.px,(window.__paladin&&window.__paladin.loaded)?0:(G.moving?Math.abs(Math.sin(G.walkPhase))*0.09:Math.sin(G.time*2.2)*0.03),G.pz);
+  p.g.position.set(G.px,G.py+((window.__paladin&&window.__paladin.loaded)?0:(G.moving&&G.grounded?Math.abs(Math.sin(G.walkPhase))*0.09:Math.sin(G.time*2.2)*0.03)),G.pz);
   p.g.rotation.y=G.ry;
   const swing=G.moving?Math.sin(G.walkPhase)*0.75:0;
   p.legL.rotation.x=swing;p.legR.rotation.x=-swing;
@@ -1963,7 +1983,7 @@ monsters.forEach(m=>{
 /* Shield on player left arm + real sword/bow/tools in hand (procedural fallback stays) */
 loadGLB('models/shield.glb',gltf=>{
   const sh=fitModel(prepModel(gltf.scene),1.15);sh.position.set(-0.15,-0.55,0.28);sh.rotation.set(0.2,0.35,0);
-  if(window.__palShieldBone){sh.scale.multiplyScalar(66);sh.position.set(0,0,0);window.__palShieldBone.add(sh);}
+  if(window.__palShieldBone){sh.scale.multiplyScalar(66);sh.position.set(0,-38,-4);sh.rotation.set(0,Math.PI,0);window.__palShieldBone.add(sh);}
   else playerPerson.armL.add(sh);
   V2.loaded.shield=true;V2.shield=sh;});
 [['sword','sword.glb',1.5],['axe','axe.glb',1.25],['pick','pickaxe.glb',1.25]].forEach(([k,f,h])=>{
@@ -2031,7 +2051,7 @@ npcs.forEach(n=>{
    clips idle/walk/run/sprint/jump/sword/block/hit/death/dodge).
    Movement/camera/collision/combat unchanged; procedural person hidden on load,
    stays as fallback if GLB fails. Model faces +Z like procedural person. */
-const PAL={loaded:false,mixer:null,actions:{},cur:null,atkAnimT:0,hitAnimT:0,prevAtk:0,prevHurt:0,model:null};
+const PAL={loaded:false,mixer:null,actions:{},cur:null,atkAnimT:0,hitAnimT:0,prevAtk:0,prevHurt:0,prevGrounded:true,model:null};
 function palPlay(name,once,speed){
   const a=PAL.actions[name];if(!a||PAL.cur===name&&!once)return;
   a.reset();a.enabled=true;
@@ -2055,10 +2075,20 @@ loadGLB('models/paladin.glb',gltf=>{
   model.traverse(o=>{
     if(o.name.endsWith('RightHand'))rHand=o;
     if(o.name.endsWith('LeftHand'))lHand=o;});
+  /* Grip verified from hand-bone axes (node test, idle/block/sword clips):
+     bone world scale 0.015, so scale 66 restores authored metre size
+     (sword 1.5m, axe/pick 1.25m, shield 1.15m) and bone-local position
+     units are ~1.5cm each. Tool GLB is flipped (blade -Y in group), so
+     rotation.x=PI points blade along hand +Y (finger direction, up-forward
+     in sword clip); position.y=-8 puts the guard at the fist.
+     Shield: rotation.y=PI makes its face normal point forward (+Z world in
+     idle/block); position.y=-38 centres the fitModel bottom-origin shield
+     on the fist, z=-4 pushes it 6cm in front of the hand. */
   if(rHand)Object.values(toolMeshes).forEach(m=>{
-    m.scale.setScalar(66);m.position.set(0,0,0);m.rotation.set(Math.PI/2,0,0);rHand.add(m);});
+    m.scale.setScalar(66);m.position.set(0,-8,0);m.rotation.set(Math.PI,0,0);rHand.add(m);});
   if(lHand){window.__palShieldBone=lHand;
-    if(V2.shield){V2.shield.scale.multiplyScalar(66);V2.shield.position.set(0,0,0);lHand.add(V2.shield);}}
+    if(V2.shield){V2.shield.scale.multiplyScalar(66);V2.shield.position.set(0,-38,-4);
+      V2.shield.rotation.set(0,Math.PI,0);lHand.add(V2.shield);}}
 });
 function updatePaladin(dt){
   if(!PAL.loaded)return;
@@ -2066,11 +2096,15 @@ function updatePaladin(dt){
     if(PAL.cur!=='death')palPlay('death',true,1);
     PAL.mixer.update(dt||0.033);return;}
   if(PAL.cur==='death')palPlay('idle');
+  /* Priority: death > sword > hit (not while blocking) > jump > block > locomotion.
+     Jump clip 1.933s played at 2.45x ~= 0.79s airborne time (vy 7.6, g 19). */
   if(G.atkT>0&&PAL.prevAtk<=0){PAL.atkAnimT=0.55;palPlay('sword',true,2.4);}
-  else if(G.hurtT>0&&PAL.prevHurt<=0&&PAL.atkAnimT<=0){PAL.hitAnimT=0.55;palPlay('hit',true,1.6);}
-  PAL.prevAtk=G.atkT;PAL.prevHurt=G.hurtT;
+  else if(G.hurtT>0&&PAL.prevHurt<=0&&PAL.atkAnimT<=0&&!G.blocking){PAL.hitAnimT=0.55;palPlay('hit',true,1.6);}
+  else if(PAL.prevGrounded&&!G.grounded&&PAL.atkAnimT<=0&&PAL.hitAnimT<=0)palPlay('jump',true,2.45);
+  PAL.prevAtk=G.atkT;PAL.prevHurt=G.hurtT;PAL.prevGrounded=G.grounded;
   PAL.atkAnimT=Math.max(0,PAL.atkAnimT-dt);PAL.hitAnimT=Math.max(0,PAL.hitAnimT-dt);
-  if(PAL.atkAnimT<=0&&PAL.hitAnimT<=0){
+  if(PAL.atkAnimT<=0&&PAL.hitAnimT<=0&&G.grounded&&G.blocking)palPlay('block',false,1);
+  else if(PAL.atkAnimT<=0&&PAL.hitAnimT<=0&&G.grounded){
     const mag=Math.hypot(joyVec.x,joyVec.y);
     if(G.dashT>0)palPlay('sprint',false,1.25);
     else if(G.moving&&mag>0.12&&mag<0.55)palPlay('walk',false,1.15);
@@ -2103,7 +2137,7 @@ function updateMixers(dt){
 const _origLoopUpdate=updateAmbience;
 window.__v2=V2;
 
-window.__game={G,npcs,monsters,nodes,houses,attack,interact,setTool,gainXP,openDialogue};
+window.__game={G,npcs,monsters,nodes,houses,attack,interact,setTool,gainXP,openDialogue,queueJump,setBlocking};
 /* QA screenshot presets: ?auto=1&view=town|hall|npc|waterfall|monster|bank */
 if(QS.get('auto')){
   $('btnPlay').click();
