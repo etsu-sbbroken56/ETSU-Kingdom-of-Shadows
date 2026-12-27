@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Etsu Town — Survival Adventure</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#87ceeb;font-family:'Segoe UI',system-ui,Roboto,Arial,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+  #c{position:absolute;inset:0;display:block}
+  .hidden{display:none!important}
+  /* ---------- HUD ---------- */
+  #hud{position:absolute;inset:0;pointer-events:none;z-index:5}
+  #bars{position:absolute;top:calc(10px + env(safe-area-inset-top));left:12px;width:min(240px,44vw)}
+  .barwrap{background:rgba(20,16,10,.55);border:2px solid rgba(255,255,255,.75);border-radius:12px;height:20px;overflow:hidden;position:relative;margin-bottom:6px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+  .barfill{height:100%;transition:width .25s}
+  #hpfill{background:linear-gradient(180deg,#ff8a7a,#e33f2e);width:100%}
+  #xpfill{background:linear-gradient(180deg,#ffe066,#f5a623);width:0%}
+  .barlabel{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:800;text-shadow:0 1px 2px #000;letter-spacing:.4px}
+  #lvlbadge{display:inline-block;background:linear-gradient(180deg,#7b4b2a,#5a3418);color:#ffe9b0;border:2px solid #ffd76a;border-radius:12px;padding:2px 12px;font-weight:900;font-size:14px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+  #res{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;display:flex;gap:6px}
+  .reschip{background:rgba(20,16,10,.55);border:2px solid rgba(255,255,255,.7);color:#fff;border-radius:12px;padding:4px 10px;font-weight:800;font-size:14px;text-shadow:0 1px 2px #000}
+  #mission{position:absolute;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);max-width:min(430px,52vw);background:rgba(43,28,12,.72);border:2px solid #ffd76a;color:#fff7dd;border-radius:14px;padding:6px 14px;font-size:13.5px;font-weight:700;text-align:center;box-shadow:0 3px 10px rgba(0,0,0,.4);line-height:1.35}
+  #mission b{color:#ffd76a}
+  #toast{position:absolute;left:50%;bottom:31%;transform:translateX(-50%);background:rgba(20,16,10,.78);color:#fff;border:2px solid rgba(255,255,255,.8);padding:8px 18px;border-radius:16px;font-size:16px;font-weight:800;opacity:0;transition:opacity .3s;white-space:nowrap;text-shadow:0 1px 2px #000;z-index:8}
+  #prompt{position:absolute;left:50%;bottom:24%;transform:translateX(-50%);background:rgba(255,247,221,.95);color:#4a2c10;border:2px solid #b07a3a;padding:6px 16px;border-radius:14px;font-size:14.5px;font-weight:800;box-shadow:0 3px 10px rgba(0,0,0,.35);white-space:nowrap}
+  /* ---------- Touch controls ---------- */
+  #joy{position:absolute;left:22px;bottom:calc(26px + env(safe-area-inset-bottom));width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.14);border:2.5px solid rgba(255,255,255,.55);pointer-events:auto;z-index:6}
+  #joyknob{position:absolute;left:50%;top:50%;width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.75);border:2px solid rgba(0,0,0,.25);transform:translate(-50%,-50%);box-shadow:0 3px 8px rgba(0,0,0,.4)}
+  .tbtn{position:absolute;border-radius:50%;border:3px solid rgba(255,255,255,.85);color:#fff;font-weight:900;text-shadow:0 1px 3px #000;pointer-events:auto;z-index:6;box-shadow:0 4px 12px rgba(0,0,0,.45);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+  .tbtn:active{transform:scale(.93)}
+  #btnAtk{right:24px;bottom:calc(30px + env(safe-area-inset-bottom));width:92px;height:92px;background:radial-gradient(circle at 35% 30%,#ff9d5c,#d94f1e);font-size:15px}
+  #btnAtk .ico{font-size:32px}
+  #btnDash{right:128px;bottom:calc(24px + env(safe-area-inset-bottom));width:64px;height:64px;background:radial-gradient(circle at 35% 30%,#6fd3ff,#1e7fd9);font-size:11px}
+  #btnDash .ico{font-size:24px}
+  #btnUse{right:36px;bottom:calc(136px + env(safe-area-inset-bottom));width:70px;height:70px;background:radial-gradient(circle at 35% 30%,#9be15d,#3f9e2c);font-size:12px}
+  #btnUse .ico{font-size:26px}
+  #tools{position:absolute;right:14px;bottom:calc(222px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;pointer-events:auto;z-index:6}
+  .toolbtn{width:54px;height:54px;border-radius:14px;background:rgba(20,16,10,.55);border:2.5px solid rgba(255,255,255,.6);font-size:26px;display:flex;align-items:center;justify-content:center;position:relative}
+  .toolbtn.sel{border-color:#ffd76a;background:rgba(120,80,20,.8);box-shadow:0 0 12px #ffd76a}
+  .toolbtn .tl{position:absolute;bottom:-2px;right:2px;font-size:10px;color:#ffd76a;font-weight:900;text-shadow:0 1px 2px #000}
+  #topbtns{position:absolute;right:12px;top:calc(56px + env(safe-area-inset-top));display:flex;gap:8px;pointer-events:auto;z-index:6}
+  .sbtn{width:44px;height:44px;border-radius:12px;background:rgba(20,16,10,.55);border:2px solid rgba(255,255,255,.65);color:#fff;font-size:20px;display:flex;align-items:center;justify-content:center}
+  /* ---------- Panels ---------- */
+  .overlay{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(15,25,40,.45);backdrop-filter:blur(2px)}
+  .panel{background:linear-gradient(180deg,#fff8e6,#ffe9c4);border:4px solid #8a5a24;border-radius:22px;box-shadow:0 12px 40px rgba(0,0,0,.55);padding:22px 26px;max-width:min(560px,92vw);max-height:92vh;overflow-y:auto;text-align:center;color:#4a2c10}
+  .panel h1{font-size:clamp(34px,8vw,54px);letter-spacing:1px;color:#6b3d12;text-shadow:0 2px 0 #ffd76a,0 4px 10px rgba(0,0,0,.25)}
+  .panel h2{font-size:24px;color:#6b3d12;margin-bottom:8px}
+  .panel p{font-size:15.5px;line-height:1.5;margin:8px 0}
+  .bigbtn{display:inline-block;margin:10px 6px 4px;background:linear-gradient(180deg,#7ed957,#3f9e2c);color:#fff;border:3px solid #2c6e1e;border-radius:18px;padding:14px 42px;font-size:22px;font-weight:900;cursor:pointer;box-shadow:0 6px 0 #2c6e1e,0 10px 18px rgba(0,0,0,.35);text-shadow:0 1px 2px rgba(0,0,0,.4)}
+  .bigbtn:active{transform:translateY(4px);box-shadow:0 2px 0 #2c6e1e}
+  .midbtn{display:inline-block;margin:8px 5px 2px;background:linear-gradient(180deg,#ffb35c,#e07b1e);color:#fff;border:3px solid #9e5510;border-radius:14px;padding:10px 24px;font-size:16.5px;font-weight:900;cursor:pointer;box-shadow:0 4px 0 #9e5510;text-shadow:0 1px 2px rgba(0,0,0,.4)}
+  .midbtn:disabled{filter:grayscale(.8);opacity:.55}
+  .greybtn{background:linear-gradient(180deg,#b8c4cc,#7d8b94);border-color:#55636b;box-shadow:0 4px 0 #55636b}
+  .howto{text-align:left;background:rgba(255,255,255,.65);border:2px dashed #b07a3a;border-radius:14px;padding:10px 16px;font-size:14.5px;line-height:1.65;margin:12px 0}
+  #dlgName{font-size:21px;font-weight:900;color:#6b3d12}
+  #dlgRole{font-size:13px;font-weight:800;color:#b07a3a;letter-spacing:1px;text-transform:uppercase}
+  #dlgText{font-size:16.5px;line-height:1.55;margin:10px 0}
+  .uprow{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(255,255,255,.65);border:2px solid #d9b078;border-radius:14px;padding:10px 14px;margin:8px 0;text-align:left}
+  .uprow .un{font-size:17px;font-weight:900}
+  .uprow .ud{font-size:13px;color:#7a5a30}
+  #vignette{position:absolute;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center,transparent 62%,rgba(200,0,0,.55) 100%);opacity:0;transition:opacity .2s}
+  @media (max-width:640px){ #mission{font-size:12px;max-width:44vw} .reschip{font-size:12.5px;padding:3px 8px} }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+
+<div id="hud" class="hidden">
+  <div id="bars">
+    <div class="barwrap"><div class="barfill" id="hpfill"></div><div class="barlabel" id="hplabel">❤️ 100/100</div></div>
+    <div class="barwrap" style="height:16px"><div class="barfill" id="xpfill"></div><div class="barlabel" id="xplabel" style="font-size:11px">⭐ XP 0</div></div>
+    <span id="lvlbadge">Level 1</span>
+  </div>
+  <div id="res">
+    <span class="reschip">🪵 <span id="rWood">0</span></span>
+    <span class="reschip">🪨 <span id="rStone">0</span></span>
+    <span class="reschip">⛏️ <span id="rIron">0</span></span>
+  </div>
+  <div id="mission" class="hidden"></div>
+  <div id="topbtns">
+    <div class="sbtn" id="btnUpgrade" title="Upgrade">🔨</div>
+    <div class="sbtn" id="btnSound" title="Sound">🔊</div>
+    <div class="sbtn" id="btnPause" title="Pause">⏸️</div>
+  </div>
+  <div id="prompt" class="hidden"></div>
+  <div id="toast"></div>
+  <div id="joy"><div id="joyknob"></div></div>
+  <div id="tools">
+    <div class="toolbtn sel" data-tool="sword">⚔️<span class="tl" id="tlSword">Lv1</span></div>
+    <div class="toolbtn" data-tool="axe">🪓<span class="tl" id="tlAxe">Lv1</span></div>
+    <div class="toolbtn" data-tool="pick">⛏️<span class="tl" id="tlPick">Lv1</span></div>
+  </div>
+  <div class="tbtn" id="btnUse"><span class="ico">💬</span>BAAT</div>
+  <div class="tbtn" id="btnDash"><span class="ico">💨</span>DASH</div>
+  <div class="tbtn" id="btnAtk"><span class="ico">⚔️</span>MAARO</div>
+</div>
+
+<div class="overlay" id="startScreen">
+  <div class="panel">
+    <div style="font-size:44px">🏰🌲⚔️</div>
+    <h1>ETSU TOWN</h1>
+    <p style="font-weight:800;color:#b07a3a;letter-spacing:2px;margin-top:-4px">SURVIVAL ADVENTURE</p>
+    <p>Pyara sa medieval town, waterfall, pond, river aur lake —<br>aur town ke bahar khatarnak monsters! 🐺</p>
+    <div class="howto">
+      🕹️ <b>Chalna:</b> left wala joystick / WASD &nbsp;•&nbsp; 📷 <b>Camera:</b> screen drag karo<br>
+      ⚔️ <b>MAARO</b> button: sword se maro, kulhaari se ped kaato, pickaxe se patthar/iron todo<br>
+      💨 <b>DASH:</b> tez bhaago &nbsp;•&nbsp; 💬 <b>BAAT:</b> logon se mission lo<br>
+      ⭐ Mission aur monster se <b>XP</b> milega — 🔨 se tools <b>upgrade</b> karo!<br>
+      🏠 Har ghar ke <b>andar</b> ja sakte ho. Bed par so kar health full karo.
+    </div>
+    <button class="bigbtn" id="btnPlay">▶ KHELNA SHURU KARO</button>
+    <p id="saveInfo" style="font-size:13px;color:#7a5a30"></p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="pauseScreen">
+  <div class="panel">
+    <h2>⏸️ Ruka Hua Hai</h2>
+    <p id="pauseStats"></p>
+    <button class="bigbtn" id="btnResume">▶ WAPAS KHELO</button><br>
+    <button class="midbtn greybtn" id="btnRestart">🔄 Nayi Game (sab reset)</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="dlgScreen">
+  <div class="panel" style="max-width:min(480px,92vw)">
+    <div id="dlgFace" style="font-size:52px">🧑</div>
+    <div id="dlgName">NPC</div>
+    <div id="dlgRole">Kaam</div>
+    <p id="dlgText"></p>
+    <p id="dlgReward" style="font-weight:900;color:#3f9e2c"></p>
+    <button class="midbtn" id="btnDlgAction">Mission Lo</button>
+    <button class="midbtn greybtn" id="btnDlgClose">Band Karo</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="upScreen">
+  <div class="panel" style="max-width:min(500px,94vw)">
+    <h2>🔨 Tools Upgrade Karo</h2>
+    <p id="upInfo"></p>
+    <div id="upRows"></div>
+    <button class="midbtn greybtn" id="btnUpClose">Band Karo</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="deadScreen">
+  <div class="panel">
+    <div style="font-size:52px">💀</div>
+    <h2>Arre! Tum gir gaye!</h2>
+    <p>Monster ne hara diya... koi baat nahi,<br>Etsu Town mein wapas uth jao ge. 💪</p>
+    <button class="bigbtn" id="btnRespawn">🏰 TOWN MEIN UTHO</button>
+  </div>
+</div>
+
+<script src="three.min.js"></script>
+<script src="GLTFLoader.js"></script>
+<script src="SkeletonUtils.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
