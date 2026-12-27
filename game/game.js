@@ -43,15 +43,50 @@ scene.add(sun);scene.add(sun.target);
 /* ---------- Material / geometry caches ---------- */
 const matCache={};
 function M(color,opts){const k=color+JSON.stringify(opts||{});if(!matCache[k]){const o=Object.assign({},opts||{});o.color=new THREE.Color(color).convertSRGBToLinear();if(o.emissive!==undefined)o.emissive=new THREE.Color(o.emissive).convertSRGBToLinear();matCache[k]=new THREE.MeshLambertMaterial(o);}return matCache[k];}
+/* Phase 2.4: Poly Haven CC0 PBR texture sets (512px, game/textures/) */
+const _texLoader=new THREE.TextureLoader();
+function pbrTex(name,srgb){
+  const t=_texLoader.load('textures/'+name);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=2;
+  if(srgb)t.encoding=THREE.sRGBEncoding;
+  return t;
+}
+function pbrMat(set,tint){
+  return new THREE.MeshStandardMaterial({
+    map:pbrTex(set+'-diff.jpg',true),normalMap:pbrTex(set+'-nor.jpg'),
+    roughnessMap:pbrTex(set+'-rough.jpg'),
+    color:tint===undefined?0xffffff:tint,roughness:1,metalness:0});
+}
+const MAT={
+  ground:pbrMat('grass'),forest:pbrMat('forestfloor'),path:pbrMat('path'),
+  stone:pbrMat('stonewall'),wood:pbrMat('wood'),cliff:pbrMat('cliff',0xcfd8e2),
+};
+const _wallMats={},_roofMats={};
+function lighten(hex,f){
+  const c=new THREE.Color(hex);c.lerp(new THREE.Color(0xffffff),f);return c;
+}
+function wallMat(color){
+  if(!_wallMats[color])_wallMats[color]=pbrMat('stonewall',lighten(color,0.45));
+  return _wallMats[color];
+}
+function roofMat(color){
+  if(!_roofMats[color])_roofMats[color]=pbrMat('roof',lighten(color,0.38));
+  return _roofMats[color];
+}
+function uvScale(geo,su,sv){
+  const uv=geo.attributes.uv;
+  for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*su,uv.getY(i)*sv);
+  return geo;
+}
 const geoCache={};
 function boxGeo(w,h,d){const k='b'+w+','+h+','+d;if(!geoCache[k])geoCache[k]=new THREE.BoxGeometry(w,h,d);return geoCache[k];}
 function box(parent,w,h,d,color,x,y,z,ry){
-  const m=new THREE.Mesh(boxGeo(w,h,d),M(color));
+  const m=new THREE.Mesh(boxGeo(w,h,d),(color&&color.isMaterial)?color:M(color));
   m.position.set(x,y,z);if(ry)m.rotation.y=ry;
   m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
 }
 function cyl(parent,rt,rb,h,color,x,y,z,seg){
-  const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg||10),M(color));
+  const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg||10),(color&&color.isMaterial)?color:M(color));
   m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
 }
 function sph(parent,r,color,x,y,z,sx,sy,sz){
@@ -60,7 +95,7 @@ function sph(parent,r,color,x,y,z,sx,sy,sz){
   m.castShadow=true;parent.add(m);return m;
 }
 function cone(parent,r,h,color,x,y,z,seg){
-  const m=new THREE.Mesh(new THREE.ConeGeometry(r,h,seg||10),M(color));
+  const m=new THREE.Mesh(new THREE.ConeGeometry(r,h,seg||10),(color&&color.isMaterial)?color:M(color));
   m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m;
 }
 function labelSprite(text,scale,fg,bg){
@@ -126,16 +161,16 @@ const world=new THREE.Group();scene.add(world);
   for(let i=0;i<16000;i++){g.fillStyle=['#4f9c39','#6fc455','#57ab40','#83d465','#3f8f33'][i%5];
     g.fillRect(srand()*512,srand()*512,2,5+srand()*7);}
   for(let i=0;i<700;i++){g.fillStyle='rgba(214,196,140,.35)';g.fillRect(srand()*512,srand()*512,3,3);}
-  const tex=new THREE.CanvasTexture(cv);tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.repeat.set(38,38);tex.anisotropy=2;tex.encoding=THREE.sRGBEncoding;
-  const ground=new THREE.Mesh(new THREE.CircleGeometry(125,48),new THREE.MeshLambertMaterial({map:tex}));
-  ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;world.add(ground);
+  const forestFloor=new THREE.Mesh(uvScale(new THREE.CircleGeometry(125,48),42,42),MAT.forest);
+  forestFloor.rotation.x=-Math.PI/2;forestFloor.position.y=0.005;forestFloor.receiveShadow=true;world.add(forestFloor);
+  const ground=new THREE.Mesh(uvScale(new THREE.CircleGeometry(90,48),46,46),MAT.ground);
+  ground.rotation.x=-Math.PI/2;ground.position.y=0.012;ground.receiveShadow=true;world.add(ground);
   // plaza
   const pcv=document.createElement('canvas');pcv.width=pcv.height=256;
   const pg=pcv.getContext('2d');pg.fillStyle='#c9b18c';pg.fillRect(0,0,256,256);
   pg.strokeStyle='#a98f66';pg.lineWidth=4;
   for(let i=0;i<=4;i++){pg.beginPath();pg.moveTo(i*64,0);pg.lineTo(i*64,256);pg.stroke();pg.beginPath();pg.moveTo(0,i*64);pg.lineTo(256,i*64);pg.stroke();}
-  const ptex=new THREE.CanvasTexture(pcv);ptex.wrapS=ptex.wrapT=THREE.RepeatWrapping;ptex.repeat.set(7,7);ptex.encoding=THREE.sRGBEncoding;
-  const plaza=new THREE.Mesh(new THREE.CircleGeometry(15,36),new THREE.MeshLambertMaterial({map:ptex}));
+  const plaza=new THREE.Mesh(uvScale(new THREE.CircleGeometry(15,36),9,9),MAT.path);
   plaza.rotation.x=-Math.PI/2;plaza.position.y=0.03;plaza.receiveShadow=true;world.add(plaza);
   // dirt paths
   const scv=document.createElement('canvas');scv.width=scv.height=256;
@@ -147,8 +182,7 @@ const world=new THREE.Group();scene.add(world);
   for(let i=0;i<700;i++){sg.fillStyle='rgba(90,70,45,.25)';sg.fillRect(srand()*256,srand()*256,2,2);}
   const stex=new THREE.CanvasTexture(scv);stex.wrapS=stex.wrapT=THREE.RepeatWrapping;stex.encoding=THREE.sRGBEncoding;stex.anisotropy=2;
   function path(x,z,w,l,ry){
-    const pt=stex.clone();pt.needsUpdate=true;pt.repeat.set(Math.max(1,w/3.2),Math.max(1,l/3.2));
-    const p=new THREE.Mesh(new THREE.PlaneGeometry(w,l),new THREE.MeshLambertMaterial({map:pt}));
+    const p=new THREE.Mesh(uvScale(new THREE.PlaneGeometry(w,l),Math.max(1,w/3.2),Math.max(1,l/3.2)),MAT.path);
     p.rotation.x=-Math.PI/2;p.rotation.z=ry||0;p.position.set(x,0.025,z);p.receiveShadow=true;world.add(p);
   }
   path(0,26,5,34,0);            // south gate road
@@ -196,7 +230,7 @@ const riverPts=[[-38,-36],[-27,-24],[-28,-6],[-20,12],[-4,24],[16,33],[38,43],[5
   }
   // bridge where south road crosses river (~ -4,24 -> 16,33 crosses x=0 near z=26)
   const bridge=new THREE.Group();bridge.position.set(1,0,26.5);bridge.rotation.y=0.42;world.add(bridge);
-  for(let i=-4;i<=4;i++)box(bridge,4.6,0.22,0.85,0x9a6a38,0,0.35+Math.cos(i/4*Math.PI/2)*0.35,i*0.92);
+  for(let i=-4;i<=4;i++)box(bridge,4.6,0.22,0.85,MAT.wood,0,0.35+Math.cos(i/4*Math.PI/2)*0.35,i*0.92);
   box(bridge,0.22,0.9,8.4,0x7c5226,-2.2,0.95,0);box(bridge,0.22,0.9,8.4,0x7c5226,2.2,0.95,0);
   circleColliders.push({x:-45,z:-43,r:8.6},{x:64,z:58,r:15});
 })();
@@ -206,7 +240,7 @@ let waterfallTex;
 (function mountains(){
   const rock=0x8d99a6,snow=0xffffff;
   function mountain(x,z,r,h){
-    cone(world,r,h,rock,x,h/2-1,z,7);
+    cone(world,r,h,MAT.cliff,x,h/2-1,z,7);
     cone(world,r*0.42,h*0.4,snow,x,h-1-h*0.2+0.4,z,7);
     circleColliders.push({x,z,r:r*0.72});
   }
@@ -291,7 +325,7 @@ function building(x,z,rot,w,d,h,wall,roofColor,kind,name){
   const t=0.28,doorW=kind==='hall'?2.2:1.35;
   const cos=Math.cos(rot),sin=Math.sin(rot);
   function wallSeg(lx,lz,ww,dd){
-    box(g,ww,h,dd,wall,lx,h/2,lz);
+    box(g,ww,h,dd,wallMat(wall),lx,h/2,lz);
     // local->world
     addCollider(x+lx*cos+lz*sin, z-lx*sin+lz*cos, ww/2, dd/2, rot);
   }
@@ -300,13 +334,13 @@ function building(x,z,rot,w,d,h,wall,roofColor,kind,name){
   const segW=(w-doorW)/2;
   wallSeg(-(doorW/2+segW/2),d/2,segW,t);                 // front left
   wallSeg( (doorW/2+segW/2),d/2,segW,t);                 // front right
-  box(g,doorW+0.3,h*0.32,t+0.06,wall,0,h-h*0.16,d/2);    // lintel
+  box(g,doorW+0.3,h*0.32,t+0.06,wallMat(wall),0,h-h*0.16,d/2);    // lintel
   // timber beams (medieval look)
-  [[-w/2+0.1,d/2+0.05],[w/2-0.1,d/2+0.05],[-w/2+0.1,-d/2-0.05],[w/2-0.1,-d/2-0.05]].forEach(p=>box(g,0.3,h,0.3,0x6b4423,p[0],h/2,p[1]));
+  [[-w/2+0.1,d/2+0.05],[w/2-0.1,d/2+0.05],[-w/2+0.1,-d/2-0.05],[w/2-0.1,-d/2-0.05]].forEach(p=>box(g,0.3,h,0.3,MAT.wood,p[0],h/2,p[1]));
   box(g,w+0.15,0.3,0.34,0x6b4423,0,h-0.15,d/2+0.04);
   box(g,w+0.15,0.26,0.34,0x6b4423,0,0.35,d/2+0.04);
   // door (open, swung inside) + step
-  const door=box(g,doorW*0.92,h*0.66,0.1,0x7c4a20,-doorW/2+0.12,h*0.33,d/2-0.75);
+  const door=box(g,doorW*0.92,h*0.66,0.1,MAT.wood,-doorW/2+0.12,h*0.33,d/2-0.75);
   door.rotation.y=1.15;
   sph(g,0.09,0xffd76a,-doorW/2+0.85,h*0.34,d/2-0.28);
   box(g,doorW+0.7,0.18,0.9,0xb8a888,0,0.09,d/2+0.55);
@@ -326,11 +360,11 @@ function building(x,z,rot,w,d,h,wall,roofColor,kind,name){
   for(let i=0;i<4;i++)sph(g,0.16,[0xff5c8a,0xffd76a,0xff7a4a,0xc27aff][i],-w/4-0.75+i*0.24,h*0.58-0.5,d/2+0.22);
   // roof (pyramid) + chimney
   const roofG=new THREE.Group();g.add(roofG);
-  const roof=cone(roofG,Math.hypot(w,d)/2+0.75,h*0.78,roofColor,0,h+h*0.39-0.05,0,4);
+  const roof=cone(roofG,Math.hypot(w,d)/2+0.75,h*0.78,roofMat(roofColor),0,h+h*0.39-0.05,0,4);
   roof.rotation.y=Math.PI/4;roof.scale.set(w/Math.hypot(w,d)*1.42,1,d/Math.hypot(w,d)*1.42);
   if(kind==='hall'){
     cyl(roofG,1.05,1.25,3.4,wall,0,h+h*0.72,0,8);
-    cone(roofG,1.7,2.6,roofColor,0,h+h*0.72+2.9,0,8);
+    cone(roofG,1.7,2.6,roofMat(roofColor),0,h+h*0.72+2.9,0,8);
     const pole=cyl(roofG,0.05,0.05,2.2,0xdddddd,0,h+h*0.72+5.2,0,6);
     const flag=box(roofG,1.5,0.85,0.06,0xb03040,0.78,h+h*0.72+5.75,0);flag.castShadow=false;
     houses.flag=flag;
@@ -341,14 +375,14 @@ function building(x,z,rot,w,d,h,wall,roofColor,kind,name){
   // Phase1: stone foundation + corner stones + roof trim + shutters + lantern
   // perimeter foundation strips only (no solid slab over interior floor,
   // front strip split at doorway so threshold stays clear/step height)
-  box(g,w+0.5,0.55,0.5,0x9a9186,0,0.27,-d/2);
-  box(g,0.5,0.55,d+0.5,0x9a9186,-w/2,0.27,0);
-  box(g,0.5,0.55,d+0.5,0x9a9186,w/2,0.27,0);
+  box(g,w+0.5,0.55,0.5,MAT.stone,0,0.27,-d/2);
+  box(g,0.5,0.55,d+0.5,MAT.stone,-w/2,0.27,0);
+  box(g,0.5,0.55,d+0.5,MAT.stone,w/2,0.27,0);
   const fSeg=(w-doorW)/2;
   // front strips exact: width fSeg, centre +/-(doorW/2+fSeg/2), so inner
   // edge = doorW/2 and outer edge = w/2 (no doorway narrowing/overlap)
-  box(g,fSeg,0.55,0.5,0x9a9186,-(doorW/2+fSeg/2),0.27,d/2);
-  box(g,fSeg,0.55,0.5,0x9a9186,(doorW/2+fSeg/2),0.27,d/2);
+  box(g,fSeg,0.55,0.5,MAT.stone,-(doorW/2+fSeg/2),0.27,d/2);
+  box(g,fSeg,0.55,0.5,MAT.stone,(doorW/2+fSeg/2),0.27,d/2);
   box(g,w+0.62,0.16,0.62,0x7d766c,0,0.58,-d/2);
   box(g,0.62,0.16,d+0.62,0x7d766c,-w/2,0.58,0);
   box(g,0.62,0.16,d+0.62,0x7d766c,w/2,0.58,0);
@@ -433,9 +467,9 @@ const lampGlows=[];
   circleColliders.push({x:-3.4,z:38,r:0.85},{x:3.4,z:38,r:0.85});
   // Phase1: stone gate towers, battlements, banners, torches
   [-4.7,4.7].forEach(x=>{
-    cyl(gate,1.25,1.45,6.8,0x9a9186,x,3.4,0,10);
+    cyl(gate,1.25,1.45,6.8,MAT.stone,x,3.4,0,10);
     cyl(gate,1.5,1.5,0.5,0x7d766c,x,6.95,0,10);
-    cone(gate,1.75,2.0,0xb03040,x,8.15,0,8);
+    cone(gate,1.75,2.0,roofMat(0xb03040),x,8.15,0,8);
     for(let i=0;i<6;i++){const a=i/6*Math.PI*2;
       box(gate,0.42,0.55,0.42,0xa8a29a,x+Math.sin(a)*1.32,7.35,Math.cos(a)*1.32);}
     const bn=box(gate,0.85,2.3,0.08,0xb03040,x,4.6,1.42);bn.castShadow=false;
@@ -468,7 +502,7 @@ const lampGlows=[];
   // market stalls
   [[-9,9,0.5,0xd94f1e],[9.5,10,-0.5,0x2c6e9e],[-11,-7,1.2,0x3f9e2c]].forEach(st=>{
     const g=new THREE.Group();g.position.set(st[0],0,st[1]);g.rotation.y=st[2];world.add(g);
-    box(g,3.0,0.9,1.5,0x9a6a38,0,0.65,0);
+    box(g,3.0,0.9,1.5,MAT.wood,0,0.65,0);
     [[-1.4,-0.65],[1.4,-0.65],[-1.4,0.65],[1.4,0.65]].forEach(p=>box(g,0.16,2.5,0.16,0x7c5226,p[0],1.25,p[1]));
     const awn=box(g,3.5,0.14,2.1,st[3],0,2.6,0);awn.rotation.x=0.22;
     box(g,3.5,0.14,0.5,0xffffff,0,2.72,-0.55).rotation.x=0.22;
@@ -543,7 +577,7 @@ function chunkifyGather(inst){
     if(cm.instanceColor)cm.instanceColor.needsUpdate=true;
     cx/=idx.length;cz/=idx.length;
     let r=0;for(const src of idx)r=Math.max(r,Math.hypot(arr[src*16+12]-cx,arr[src*16+14]-cz));
-    world.add(cm);gatherChunks.push({mesh:cm,cx,cz,r:r+4});
+    world.add(cm);gatherChunks.push({mesh:cm,cx,cz,r:r+4,src:inst});
   }
   inst.userData.chunkMap=map;
   world.remove(inst);
@@ -733,10 +767,10 @@ function chunkifyGather(inst){
     if(nearRiver(x,z,4.8))continue;
     wallPts.push([x,z,a]);
   }
-  const wall=inst(boxGeo(2.15,1.05,0.55),
-    new THREE.MeshLambertMaterial({color:0xffffff}),wallPts.length,true);
+  const wall=inst(uvScale(boxGeo(2.15,1.05,0.55).clone(),1.4,0.7),
+    MAT.stone,wallPts.length,true);
   const cap=inst(boxGeo(2.25,0.24,0.72),M(0x7d766c),wallPts.length,false);
-  const wcols=[0x9a9186,0xa8a29a,0x8d8478].map(C);
+  const wcols=[0xffffff,0xe8e2d4,0xd8d2c2].map(C);
   wallPts.forEach((pt,i)=>{
     put(wall,i,pt[0],0.52,pt[1],pt[2],1);
     put(cap,i,pt[0],1.16,pt[1],pt[2],1);
@@ -835,6 +869,7 @@ function chunkifyGather(inst){
 
 function nodeVisual(n,scaleMul){
   const s=n.scale*(scaleMul===undefined?1:scaleMul);
+  if(window.__envNodeVisual)window.__envNodeVisual(n,scaleMul===undefined?1:scaleMul);
   if(n.kind==='tree'){
     setInst(treeTrunk,n.idx,n.x,1.3*s,n.z,n.ry,Math.max(s,0.001));
     setInst(treeLeaf1,n.idx,n.x,4.3*s,n.z,n.ry,Math.max(s,0.001));
@@ -2171,6 +2206,215 @@ function updatePaladin(dt){
 }
 window.__paladin=PAL;
 
+/* ================= Phase 2.4: real environment assets =================
+   Downloaded assets integrated at runtime (all free licenses):
+   - Quaternius Stylized Nature MegaKit (CC0): CommonTree/Pine variants,
+     bush-flowers, wispy grass, flower group, mushroom, medium rocks.
+   - Poly Haven (CC0): fern, boulder (98k->2.8k), moss rock set (63k->3.5k),
+     stump (41k->1.8k), dead trunk (102k->4k), crate, lantern, chair, table.
+   - Medieval House 003 (CGTrader Royalty Free, ilk hom23): 89.8k->17.7k tris,
+     4K maps -> diffuse/normal 1024 + roughness 512, hero farmhouse.
+   - Poly Haven PBR texture sets (512) on ground/forest floor/paths/plaza,
+     building stone walls, clay roofs, wood, cliff mountains, town wall.
+   Gatherable tree/rock/iron nodes keep their data/colliders/harvest logic;
+   only the visual instance is swapped (nodeVisual updates both). Procedural
+   cone/dodecahedron visuals hide only after the real variants load, so a
+   failed GLB leaves the old visual as fallback. Instances are chunked into
+   36m cells and distance-culled with decorChunks (92m + cell radius). */
+const ENV={loaded:{},nodeParts:{tree:{},rock:{},iron:{}},treesReady:0,rocksReady:0};
+window.__env=ENV;
+const _envDummy=new THREE.Object3D();
+function envParts(scene,targetH,tint){
+  scene.updateMatrixWorld(true);
+  const bb=new THREE.Box3().setFromObject(scene),size=new THREE.Vector3();
+  bb.getSize(size);
+  const s=targetH/Math.max(size.y,0.001);
+  const cx=(bb.min.x+bb.max.x)/2,cz=(bb.min.z+bb.max.z)/2;
+  const parts=[];
+  scene.traverse(o=>{
+    if(!o.isMesh)return;
+    const geo=o.geometry.clone();
+    geo.applyMatrix4(o.matrixWorld);
+    geo.translate(-cx,-bb.min.y,-cz);
+    geo.scale(s,s,s);
+    let mat=Array.isArray(o.material)?o.material[0]:o.material;
+    mat=mat.clone();
+    mat.side=THREE.DoubleSide; // alpha-card foliage + house interior
+    if(mat.transparent){mat.alphaTest=0.42;mat.transparent=false;}
+    if(tint)mat.color=new THREE.Color(tint);
+    parts.push({geo,mat});
+  });
+  return parts;
+}
+function envSetMatrix(mesh,idx,p,scaleMul){
+  const sm=scaleMul===undefined?1:scaleMul;
+  _envDummy.position.set(p.x,p.y||0,p.z);
+  _envDummy.rotation.set(0,p.ry||0,0);
+  _envDummy.scale.set(Math.max(p.s*sm,0.001),Math.max((p.sy||p.s)*sm,0.001),Math.max(p.s*sm,0.001));
+  _envDummy.updateMatrix();
+  mesh.setMatrixAt(idx,_envDummy.matrix);
+  mesh.instanceMatrix.needsUpdate=true;
+}
+function envInstanced(file,targetH,placements,opts){
+  opts=opts||{};
+  loadGLB('models/'+file,gltf=>{
+    const parts=envParts(gltf.scene,targetH,opts.tint);
+    const cells={};
+    placements.forEach(p=>{
+      const k=Math.floor(p.x/36)+','+Math.floor(p.z/36);
+      (cells[k]=cells[k]||[]).push(p);
+    });
+    for(const k in cells){
+      const list=cells[k];
+      let cx=0,cz=0;list.forEach(p=>{cx+=p.x;cz+=p.z;});
+      cx/=list.length;cz/=list.length;
+      let r=0;list.forEach(p=>{r=Math.max(r,Math.hypot(p.x-cx,p.z-cz));});
+      parts.forEach(part=>{
+        const im=new THREE.InstancedMesh(part.geo,part.mat,list.length);
+        im.castShadow=opts.cast!==false;
+        im.receiveShadow=true;im.frustumCulled=false;
+        list.forEach((p,j)=>{
+          envSetMatrix(im,j,p);
+          if(p.nodeKind){
+            const reg=ENV.nodeParts[p.nodeKind];
+            (reg[p.nodeIdx]=reg[p.nodeIdx]||[]).push({mesh:im,idx:j,p});
+          }
+        });
+        world.add(im);
+        decorChunks.push({mesh:im,cx,cz,r:r+5});
+      });
+    }
+    ENV.loaded[file]=placements.length;
+    if(opts.onLoad)opts.onLoad();
+  });
+}
+window.__envNodeVisual=function(n,scaleMul){
+  const list=ENV.nodeParts[n.kind]&&ENV.nodeParts[n.kind][n.idx];
+  if(list)list.forEach(e=>envSetMatrix(e.mesh,e.idx,e.p,scaleMul));
+};
+function hideGatherSrc(srcs){
+  gatherChunks.forEach(c=>{if(srcs.includes(c.src)){c.hidden=true;c.mesh.visible=false;}});
+}
+/* --- gatherable trees: 5 real variants replace cone trees --- */
+(function envTrees(){
+  const files=['env-tree-common1.glb','env-tree-common3.glb','env-tree-common5.glb',
+               'env-tree-pine1.glb','env-tree-pine5.glb'];
+  const treeNodes=nodes.filter(n=>n.kind==='tree');
+  files.forEach((f,vi)=>{
+    const placements=treeNodes.filter((n,i)=>i%files.length===vi)
+      .map(n=>({x:n.x,z:n.z,ry:n.ry,s:n.scale,nodeKind:'tree',nodeIdx:n.idx}));
+    envInstanced(f,7.6,placements,{onLoad:()=>{
+      if(++ENV.treesReady===files.length)hideGatherSrc([treeTrunk,treeLeaf1,treeLeaf2]);
+    }});
+  });
+  /* decor round trees near town also get real trees (same colliders) */
+  const townTrees=[[-30,26],[30,26],[-33,-18],[33,-20],[-24,-32],[24,-33]]
+    .map((p,i)=>({x:p[0],z:p[1],ry:i*1.1,s:1.15}));
+  envInstanced('env-tree-common1.glb',7.6,townTrees.slice(0,3));
+  envInstanced('env-tree-common5.glb',7.6,townTrees.slice(3));
+})();
+/* --- gatherable rocks + iron base rock --- */
+(function envRocks(){
+  const rockNodes=nodes.filter(n=>n.kind==='rock');
+  const variants=[['env-boulder.glb',0.9],['env-rock-medium1.glb',1.9],['env-rock-medium3.glb',1.9]];
+  variants.forEach(([f,h],vi)=>{
+    const placements=rockNodes.filter((n,i)=>i%variants.length===vi)
+      .map(n=>({x:n.x,z:n.z,ry:n.ry,s:n.scale,sy:n.scale*0.9,nodeKind:'rock',nodeIdx:n.idx}));
+    envInstanced(f,h,placements,{onLoad:()=>{
+      if(++ENV.rocksReady===variants.length)hideGatherSrc([rockInst]);
+    }});
+  });
+  const ironNodes=nodes.filter(n=>n.kind==='iron');
+  envInstanced('env-boulder.glb',1.0,
+    ironNodes.map(n=>({x:n.x,z:n.z,ry:n.ry,s:n.scale,sy:n.scale*0.95,nodeKind:'iron',nodeIdx:n.idx})),
+    {tint:0xc09070,onLoad:()=>hideGatherSrc([ironRock])});
+})();
+/* --- decor vegetation / props (seeded scatter, chunk-culled, no shadows) --- */
+(function envDecor(){
+  function scatter(n,minR,maxR,sMin,sMax){
+    const out=[];
+    for(let i=0;i<n;i++){
+      const[x,z]=scatterPos(minR,maxR);
+      out.push({x,z,ry:rand(0,6.3),s:rand(sMin,sMax)});
+    }
+    return out;
+  }
+  envInstanced('env-grass-wispy.glb',0.85,scatter(180,16.5,112,0.7,1.35),{cast:false});
+  envInstanced('env-flower-group.glb',0.95,scatter(54,17,100,0.75,1.25),{cast:false});
+  envInstanced('env-bush-flowers.glb',1.5,scatter(48,17,105,0.8,1.5),{cast:false});
+  envInstanced('env-fern.glb',0.45,scatter(42,30,112,0.9,1.7),{cast:false});
+  envInstanced('env-mushroom.glb',0.55,scatter(30,30,110,0.8,1.6),{cast:false});
+  envInstanced('env-stump.glb',0.6,scatter(14,42,110,0.9,1.6));
+  envInstanced('env-rock-moss.glb',1.35,scatter(10,44,110,0.8,1.4));
+  /* fallen dead trunks near waterfall / forest edge */
+  const trunks=[[-38,-30],[-56,-34],[52,-40],[-70,10],[74,26],[-44,58],[40,74],[86,-16]]
+    .map((p,i)=>({x:p[0],z:p[1],ry:i*0.9+0.4,s:1.15}));
+  envInstanced('env-dead-trunk.glb',0.45,trunks);
+  /* bank rocks: medium rocks along river/pond/lake + hero boulders at waterfall */
+  const bank=[];
+  for(let i=0;i<56;i++){
+    let x,z;
+    if(i<34){const seg=(srand()*(riverPts.length-1))|0,t=srand();
+      const[ax,az]=riverPts[seg],[bx,bz]=riverPts[seg+1];
+      x=ax+(bx-ax)*t+rand(-4.6,4.6);z=az+(bz-az)*t+rand(-4.6,4.6);
+      if(nearRiver(x,z,3.2)){x+=5.5;z+=3.5;}
+    }else if(i<45){const a=rand(0,6.3);x=-45+Math.sin(a)*rand(11.6,13.2);z=-43+Math.cos(a)*rand(11.6,13.2);}
+    else{const a=rand(0,6.3);x=64+Math.sin(a)*rand(18.6,20.6);z=58+Math.cos(a)*rand(18.6,20.6);}
+    bank.push({x,z,ry:rand(0,6.3),s:rand(0.35,0.8)});
+  }
+  envInstanced('env-rock-medium1.glb',1.9,bank.slice(0,28));
+  envInstanced('env-rock-medium3.glb',1.9,bank.slice(28));
+  const hero=[[-52,-40],[-40,-52],[-55,-47],[-37,-45],[-48,-36],[-58,-52],
+              [50,44],[78,48],[58,76],[-34,-20],[-24,2],[24,40]]
+    .map((p,i)=>({x:p[0],z:p[1],ry:i*1.3,s:rand(1.5,2.4)}));
+  envInstanced('env-boulder.glb',0.95,hero);
+  /* town props: real crates at old crate spots + market, lanterns at lamps */
+  const crates=[[13,15],[13.9,14.2],[-20,10],[21,-15],[-9,11.5],[9.5,12.5],[-11,-4.5],[14.5,15.2]]
+    .map((p,i)=>({x:p[0],z:p[1],ry:i*0.7,s:1.15}));
+  envInstanced('env-crate.glb',0.62,crates);
+  const lamps=[[-6,12],[6,12],[-12,-2],[12,-2],[-5,-11],[5,-11],[0,32],[-24,10],[24,12]]
+    .map(p=>({x:p[0]+0.42,z:p[1],y:2.45,ry:0,s:1.15}));
+  envInstanced('env-lantern.glb',0.62,lamps,{cast:false});
+  /* interior furniture: real table+chairs in hall and some houses */
+  const tables=[],chairs=[];
+  function furn(hx,hz,rot,lx,lz,lry,list,s){
+    const cos=Math.cos(rot),sin=Math.sin(rot);
+    list.push({x:hx+lx*cos+lz*sin,z:hz-lx*sin+lz*cos,ry:rot+(lry||0),s:s||1});
+  }
+  furn(0,-17,0,-3.6,1.8,0.3,tables);furn(0,-17,0,3.6,1.8,-0.3,tables);
+  furn(0,-17,0,-3.6,3.1,Math.PI,chairs);furn(0,-17,0,3.6,3.1,Math.PI,chairs);
+  furn(0,-17,0,-4.9,1.8,Math.PI/2,chairs);furn(0,-17,0,4.9,1.8,-Math.PI/2,chairs);
+  houses.filter(h=>h.kind==='house').slice(0,6).forEach(h=>{
+    furn(h.x,h.z,h.rot,1.2,0.6,0,tables,0.85);
+    furn(h.x,h.z,h.rot,1.2,1.55,Math.PI,chairs,0.95);
+    furn(h.x,h.z,h.rot,0.25,0.6,Math.PI/2,chairs,0.95);
+  });
+  envInstanced('env-table.glb',0.95,tables,{cast:false});
+  envInstanced('env-chair.glb',1.0,chairs,{cast:false});
+})();
+/* --- hero medieval farmhouse (real model, enterable, own colliders) --- */
+(function envHouse(){
+  const hx=15,hz=52,ry=-0.5;
+  envInstanced('env-house.glb',5.6,[{x:hx,z:hz,ry,s:1}],{});
+  /* body ~6.2 wide x 9.45 deep at this scale, door gap 1.15 on +Z front */
+  const cos=Math.cos(ry),sin=Math.sin(ry);
+  function wall(lx,lz,hw,hd){
+    addCollider(hx+lx*cos+lz*sin,hz-lx*sin+lz*cos,hw,hd,ry);
+  }
+  wall(0,-4.72,3.1,0.18);            // back
+  wall(-3.1,0,0.18,4.72);wall(3.1,0,0.18,4.72); // sides
+  const seg=(6.2-1.15)/2;
+  wall(-(1.15/2+seg/2),4.72,seg/2,0.18);
+  wall((1.15/2+seg/2),4.72,seg/2,0.18);
+  const lbl=labelSprite('🏠 Farmhouse',3.6,'#ffd76a','rgba(60,35,10,.55)');
+  lbl.position.set(hx,6.6,hz);world.add(lbl);
+  /* table+chairs inside */
+  envInstanced('env-table.glb',0.95,[{x:hx-1.2*cos-1.5*sin,z:hz+1.2*sin-1.5*cos,ry,s:0.9}],{cast:false});
+  envInstanced('env-chair.glb',1.0,[
+    {x:hx-1.2*cos-0.4*sin,z:hz+1.2*sin-0.4*cos,ry:ry+Math.PI,s:0.95},
+    {x:hx+0.1*cos-1.5*sin,z:hz-0.1*sin-1.5*cos,ry:ry-Math.PI/2,s:0.95}],{cast:false});
+})();
+
 /* P3: mixer update nearby only + shadow/distance culling */
 const _wp=new THREE.Vector3();
 function updateMixers(dt){
@@ -2183,8 +2427,8 @@ function updateMixers(dt){
     const shadow=d<36;
     for(const mesh of e.meshes)if(mesh.castShadow!==shadow)mesh.castShadow=shadow;
   }
-  for(const c of decorChunks)c.mesh.visible=dist2d(G.px,G.pz,c.cx,c.cz)<112+c.r;
-  for(const c of gatherChunks)c.mesh.visible=dist2d(G.px,G.pz,c.cx,c.cz)<112+c.r;
+  for(const c of decorChunks)c.mesh.visible=!c.hidden&&dist2d(G.px,G.pz,c.cx,c.cz)<92+c.r;
+  for(const c of gatherChunks)c.mesh.visible=!c.hidden&&dist2d(G.px,G.pz,c.cx,c.cz)<92+c.r;
   for(const n of npcs)if(n.model){
     const d=dist2d(G.px,G.pz,n.person.g.position.x,n.person.g.position.z);
     n.model.visible=d<75; // distance culling, label/mark stay
@@ -2207,7 +2451,9 @@ if(QS.get('auto')){
     forge:{px:11.2,pz:1.6,ry:-1.2,yaw:-1.2+Math.PI,pitch:0.34},
     waterfall:{px:-30,pz:-28,ry:-2.35,yaw:-2.35+Math.PI,pitch:0.3},
     lake:{px:44,pz:40,ry:2.4,yaw:2.4+Math.PI,pitch:0.36},
-    monster:{px:0,pz:52,ry:0,yaw:0,pitch:0.36}
+    monster:{px:0,pz:52,ry:0,yaw:0,pitch:0.36},
+    forest:{px:52,pz:-52,ry:2.4,yaw:2.4+Math.PI,pitch:0.34},
+    farmhouse:{px:6,pz:62,ry:-0.7,yaw:-0.7+Math.PI,pitch:0.34}
   };
   const v=views[view]||views.town;
   G.px=v.px;G.pz=v.pz;G.ry=v.ry;G.camYaw=v.yaw;G.camPitch=v.pitch;
