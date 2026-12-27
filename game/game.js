@@ -345,15 +345,15 @@ function building(x,z,rot,w,d,h,wall,roofColor,kind,name){
   box(g,0.5,0.55,d+0.5,0x9a9186,-w/2,0.27,0);
   box(g,0.5,0.55,d+0.5,0x9a9186,w/2,0.27,0);
   const fSeg=(w-doorW)/2;
-  // front strips terminate exactly at doorway edges (inner edge = doorW/2,
-  // no narrowing); extra 0.5 extends outward past the corner only
-  box(g,fSeg+0.5,0.55,0.5,0x9a9186,-(doorW/2+(fSeg+0.5)/2),0.27,d/2);
-  box(g,fSeg+0.5,0.55,0.5,0x9a9186,(doorW/2+(fSeg+0.5)/2),0.27,d/2);
+  // front strips exact: width fSeg, centre +/-(doorW/2+fSeg/2), so inner
+  // edge = doorW/2 and outer edge = w/2 (no doorway narrowing/overlap)
+  box(g,fSeg,0.55,0.5,0x9a9186,-(doorW/2+fSeg/2),0.27,d/2);
+  box(g,fSeg,0.55,0.5,0x9a9186,(doorW/2+fSeg/2),0.27,d/2);
   box(g,w+0.62,0.16,0.62,0x7d766c,0,0.58,-d/2);
   box(g,0.62,0.16,d+0.62,0x7d766c,-w/2,0.58,0);
   box(g,0.62,0.16,d+0.62,0x7d766c,w/2,0.58,0);
-  box(g,fSeg+0.62,0.16,0.62,0x7d766c,-(doorW/2+(fSeg+0.62)/2),0.58,d/2);
-  box(g,fSeg+0.62,0.16,0.62,0x7d766c,(doorW/2+(fSeg+0.62)/2),0.58,d/2);
+  box(g,fSeg,0.16,0.62,0x7d766c,-(doorW/2+fSeg/2),0.58,d/2);
+  box(g,fSeg,0.16,0.62,0x7d766c,(doorW/2+fSeg/2),0.58,d/2);
   [[-w/2,d/2],[w/2,d/2],[-w/2,-d/2],[w/2,-d/2]].forEach(p=>{
     for(let i=0;i<3;i++)box(g,0.44,0.34,0.44,0xa8a29a,p[0],0.85+i*(h-1.2)/2,p[1]);});
   box(g,w+0.55,0.22,0.3,roofColor,0,h+0.08,d/2+0.28);
